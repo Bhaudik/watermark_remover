@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Watermark Remover</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #10131a;
+    --panel: #171b24;
+    --line: #262b38;
+    --text: #e7e9ee;
+    --dim: #8890a2;
+    --accent: #5ee6c0;
+    --accent-dim: #2c7d68;
+    --danger: #ff6b6b;
+    --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+    --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 48px 24px 80px; }
+  header { margin-bottom: 36px; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 10px;
+  }
+  h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .sub { color: var(--dim); font-size: 15px; margin: 0; line-height: 1.5; }
+
+  .steps { display: flex; gap: 6px; margin: 28px 0 32px; font-family: var(--mono); font-size: 12px; }
+  .step {
+    flex: 1; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 6px; color: var(--dim); background: var(--panel);
+    transition: border-color .2s, color .2s;
+  }
+  .step.active { border-color: var(--accent-dim); color: var(--accent); }
+  .step.done { border-color: var(--accent-dim); color: var(--text); }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 28px;
+    margin-bottom: 20px;
+  }
+  .hidden { display: none !important; }
+
+  .dropzone {
+    border: 1.5px dashed var(--line);
+    border-radius: 8px;
+    padding: 48px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: #131722; }
+  .dropzone p { margin: 6px 0; }
+  .dropzone .big { color: var(--text); font-size: 15px; }
+  .dropzone .small { color: var(--dim); font-size: 13px; font-family: var(--mono); }
+  input[type=file] { display: none; }
+
+  .canvas-wrap { position: relative; width: 100%; line-height: 0; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  canvas { width: 100%; display: block; cursor: crosshair; touch-action: none; }
+
+  .hint {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--dim);
+    margin-top: 12px;
+    line-height: 1.6;
+  }
+  .hint strong { color: var(--accent); }
+
+  .row { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+  button {
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 11px 20px;
+    border-radius: 7px;
+    border: 1px solid var(--accent-dim);
+    background: var(--accent);
+    color: #062019;
+    cursor: pointer;
+    transition: transform .1s, opacity .15s;
+  }
+  button:hover { opacity: 0.9; }
+  button:active { transform: translateY(1px); }
+  button.secondary {
+    background: transparent;
+    color: var(--dim);
+    border-color: var(--line);
+  }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .progress-track {
+    width: 100%; height: 8px; background: #0c0e14;
+    border-radius: 5px; overflow: hidden; margin-top: 20px;
+    border: 1px solid var(--line);
+  }
+  .progress-fill {
+    height: 100%; background: linear-gradient(90deg, var(--accent-dim), var(--accent));
+    width: 0%; transition: width .3s ease;
+  }
+  .progress-msg {
+    font-family: var(--mono); font-size: 12.5px; color: var(--dim); margin-top: 10px;
+  }
+
+  video { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+  .error { color: var(--danger); font-family: var(--mono); font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Local · Frame-by-frame · Runs on your machine</p>
+    <h1>Watermark Remover</h1>
+    <p class="sub">Upload a video, box the logo once, and it's traced out of every frame using motion from nearby frames — with plain inpainting filling anything left over.</p>
+  </header>
+
+  <div class="steps">
+    <div class="step active" id="step-1">01 · Upload</div>
+    <div class="step" id="step-2">02 · Mark region</div>
+    <div class="step" id="step-3">03 · Process</div>
+    <div class="step" id="step-4">04 · Download</div>
+  </div>
+
+  <!-- Step 1: Upload -->
+  <div class="panel" id="panel-upload">
+    <div class="dropzone" id="dropzone">
+      <p class="big">Drop a video here, or click to choose one</p>
+      <p class="small">MP4 · MOV · AVI · MKV · WEBM</p>
+      <input type="file" id="fileInput" accept="video/*">
+    </div>
+    <p class="error hidden" id="uploadError"></p>
+  </div>
+
+  <!-- Step 2: Mark region -->
+  <div class="panel hidden" id="panel-mark">
+    <div class="canvas-wrap">
+      <canvas id="canvas"></canvas>
+    </div>
+    <p class="hint">Click and drag a box over the watermark. <strong>Draw it a little larger than the logo itself</strong> — a tight box leaves a thin ring behind.</p>
+    <div class="row">
+      <button id="clearBoxBtn" class="secondary">Clear box</button>
+      <button id="startBtn" disabled>Remove watermark</button>
+    </div>
+  </div>
+
+  <!-- Step 3: Processing -->
+  <div class="panel hidden" id="panel-process">
+    <p class="sub">Processing your video. Longer clips and higher resolutions take more time — this runs entirely on your CPU.</p>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <p class="progress-msg" id="progressMsg">Starting…</p>
+  </div>
+
+  <!-- Step 4: Result -->
+  <div class="panel hidden" id="panel-result">
+    <video id="resultVideo" controls></video>
+    <p class="hidden hint" id="noAudioNote"><strong>Note:</strong> No audio track — ffmpeg was not available during processing. Run <code>pip install imageio-ffmpeg</code> and try again for audio.</p>
+    <div class="row">
+      <a id="downloadLink" href="#"><button>Download video</button></a>
+      <button class="secondary" id="startOverBtn">Start over</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/script.js"></script>
+</body>
+</html>
