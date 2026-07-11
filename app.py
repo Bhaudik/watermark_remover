@@ -1,6 +1,9 @@
+import json
 import os
+import tempfile
 import uuid
 import threading
+from datetime import datetime, timezone
 
 import cv2
 from flask import Flask, request, jsonify, send_from_directory, render_template
@@ -8,10 +11,13 @@ from flask import Flask, request, jsonify, send_from_directory, render_template
 from video_processor import remove_watermark
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
-OUTPUT_DIR = os.path.join(BASE_DIR, "outputs")
+DATA_DIR = os.path.join(tempfile.gettempdir(), "watermark_remover")
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
+OUTPUT_DIR = os.path.join(DATA_DIR, "outputs")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+GALLERY_INDEX = os.path.join(DATA_DIR, "gallery_index.json")
 
 ALLOWED_EXT = {"mp4", "mov", "avi", "mkv", "webm"}
 
@@ -19,7 +25,26 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB cap
 
 # In-memory job tracking. Fine for a single-user local tool.
-JOBS = {}  # video_id -> {"progress": float, "message": str, "status": str, "output": str|None, "error": str|None}
+# video_id -> {progress, message, status, output, error,
+#              original_name, uploaded_at, thumbnail, input_url, output_url, video_id}
+JOBS = {}
+
+
+def _save_gallery():
+    entries = []
+    for vid, job in JOBS.items():
+        entries.append({"video_id": vid, **job})
+    with open(GALLERY_INDEX, "w") as f:
+        json.dump(entries, f, indent=2, default=str)
+
+
+def _load_gallery():
+    if os.path.exists(GALLERY_INDEX):
+        with open(GALLERY_INDEX) as f:
+            entries = json.load(f)
+            for entry in entries:
+                vid = entry["video_id"]
+                JOBS[vid] = entry
 
 
 def allowed_file(filename):
@@ -63,6 +88,20 @@ def upload():
     frame_filename = f"{video_id}_frame.jpg"
     cv2.imwrite(os.path.join(UPLOAD_DIR, frame_filename), frame)
 
+    JOBS[video_id] = {
+        "video_id": video_id,
+        "original_name": file.filename,
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+        "status": "uploaded",
+        "progress": 0.0,
+        "message": "Uploaded",
+        "thumbnail": f"/uploads/{frame_filename}",
+        "input_url": f"/uploads/{video_id}.{ext}",
+        "output_url": None,
+        "error": None,
+    }
+    _save_gallery()
+
     return jsonify({
         "video_id": video_id,
         "video_ext": ext,
@@ -93,8 +132,13 @@ def process():
 
     output_path = os.path.join(OUTPUT_DIR, f"{video_id}_cleaned.mp4")
 
-    JOBS[video_id] = {"progress": 0.0, "message": "Queued", "status": "running",
-                       "output": None, "error": None}
+    job = JOBS.get(video_id)
+    if not job:
+        return jsonify({"error": "Job not found. Please upload again."}), 404
+
+    job["status"] = "processing"
+    job["progress"] = 0.0
+    job["message"] = "Queued"
 
     def run_job():
         def progress_cb(frac, msg):
@@ -104,9 +148,12 @@ def process():
             remove_watermark(input_path, output_path, box, progress_cb=progress_cb)
             JOBS[video_id]["status"] = "done"
             JOBS[video_id]["output"] = f"{video_id}_cleaned.mp4"
+            JOBS[video_id]["output_url"] = f"/download/{video_id}"
+            _save_gallery()
         except Exception as e:
             JOBS[video_id]["status"] = "error"
             JOBS[video_id]["error"] = str(e)
+            _save_gallery()
 
     thread = threading.Thread(target=run_job, daemon=True)
     thread.start()
@@ -131,5 +178,33 @@ def download(video_id):
                                 download_name="watermark_removed.mp4")
 
 
+@app.route("/history")
+def history():
+    entries = sorted(JOBS.values(), key=lambda e: e.get("uploaded_at", ""), reverse=True)
+    return jsonify(entries)
+
+
+@app.route("/history/<video_id>", methods=["DELETE"])
+def delete_history(video_id):
+    job = JOBS.pop(video_id, None)
+    if not job:
+        return jsonify({"error": "Not found."}), 404
+    if job.get("status") == "processing":
+        return jsonify({"error": "Cannot delete while processing."}), 409
+
+    for f in os.listdir(UPLOAD_DIR):
+        if f.startswith(video_id):
+            os.remove(os.path.join(UPLOAD_DIR, f))
+
+    if job.get("output"):
+        out_path = os.path.join(OUTPUT_DIR, job["output"])
+        if os.path.exists(out_path):
+            os.remove(out_path)
+
+    _save_gallery()
+    return jsonify({"ok": True})
+
+
 if __name__ == "__main__":
+    _load_gallery()
     app.run(debug=True, port=5000)

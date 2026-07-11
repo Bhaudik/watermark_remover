@@ -119,6 +119,36 @@
 
   video { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
   .error { color: var(--danger); font-family: var(--mono); font-size: 13px; margin-top: 14px; }
+
+  .history-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .history-header h2 { margin: 0; font-size: 18px; }
+  button.small { padding: 6px 12px; font-size: 12px; }
+  .history-card {
+    display: flex; gap: 14px; align-items: center;
+    padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px;
+    margin-bottom: 8px; background: #131722;
+  }
+  .history-thumb {
+    width: 80px; height: 48px; object-fit: cover; border-radius: 4px;
+    background: #0c0e14; flex-shrink: 0;
+  }
+  .history-info { flex: 1; min-width: 0; }
+  .history-name {
+    margin: 0 0 4px; font-size: 13px; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .history-status {
+    font-family: var(--mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.06em; padding: 2px 8px; border-radius: 4px;
+    display: inline-block;
+  }
+  .status-done { background: var(--accent-dim); color: var(--accent); }
+  .status-error { background: #2d1b1b; color: var(--danger); }
+  .status-processing { background: #1b2d2b; color: #5ee6c0; }
+  .status-uploaded { background: #1b1d2d; color: #8890a2; }
+  .history-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .danger { color: var(--danger) !important; border-color: var(--danger) !important; }
+  #historyEmpty { color: var(--dim); font-size: 13px; text-align: center; padding: 20px 0; margin: 0; }
 </style>
 </head>
 <body>
@@ -173,6 +203,18 @@
       <a id="downloadLink" href="#"><button>Download video</button></a>
       <button class="secondary" id="startOverBtn">Start over</button>
     </div>
+  </div>
+
+  <div class="panel hidden" id="panel-history">
+    <div class="history-header">
+      <h2>History</h2>
+      <div>
+        <button class="secondary small" id="clearHistoryBtn">Clear all</button>
+        <button class="secondary small" id="refreshHistoryBtn">Refresh</button>
+      </div>
+    </div>
+    <div id="historyList"></div>
+    <p id="historyEmpty">No videos processed yet.</p>
   </div>
 </div>
 

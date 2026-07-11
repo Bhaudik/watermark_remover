@@ -25,6 +25,12 @@ const downloadLink = document.getElementById('downloadLink');
 const startOverBtn = document.getElementById('startOverBtn');
 const noAudioNote = document.getElementById('noAudioNote');
 
+const panelHistory = document.getElementById('panel-history');
+const historyList = document.getElementById('historyList');
+const historyEmpty = document.getElementById('historyEmpty');
+const refreshHistoryBtn = document.getElementById('refreshHistoryBtn');
+const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
 let state = {
   video_id: null,
   video_ext: null,
@@ -197,6 +203,7 @@ function pollProgress() {
         downloadLink.href = url;
         noAudioNote.classList.toggle('hidden', !/no audio/i.test(data.message || ''));
         goToStep(4);
+        loadHistory();
       } else if (data.status === 'error') {
         progressMsg.textContent = 'Error: ' + data.error;
       } else {
@@ -229,3 +236,103 @@ startOverBtn.addEventListener('click', () => {
   noAudioNote.classList.add('hidden');
   goToStep(1);
 });
+
+// ---------- History / Gallery ----------
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function loadHistory() {
+  fetch('/history')
+    .then(r => r.json())
+    .then(entries => renderHistory(entries))
+    .catch(() => {});
+}
+
+function renderHistory(entries) {
+  if (!entries || entries.length === 0) {
+    panelHistory.classList.add('hidden');
+    return;
+  }
+  panelHistory.classList.remove('hidden');
+  historyList.innerHTML = '';
+
+  entries.forEach(entry => {
+    const card = document.createElement('div');
+    card.className = 'history-card';
+    card.dataset.videoId = entry.video_id;
+
+    const statusClass = entry.status === 'done' ? 'status-done'
+      : entry.status === 'error' ? 'status-error'
+      : entry.status === 'processing' ? 'status-processing'
+      : 'status-uploaded';
+
+    card.innerHTML = `
+      <img src="${escapeHtml(entry.thumbnail || '')}" alt="" class="history-thumb" loading="lazy">
+      <div class="history-info">
+        <p class="history-name">${escapeHtml(entry.original_name || 'Unknown')}</p>
+        <span class="history-status ${statusClass}">${entry.status}</span>
+      </div>
+      <div class="history-actions">
+        ${entry.status === 'done' ? '<button class="small" data-action="download">Download</button>' : ''}
+        ${entry.input_url ? '<button class="secondary small" data-action="view-original">Original</button>' : ''}
+        ${entry.status !== 'processing' ? '<button class="secondary small danger" data-action="delete">Delete</button>' : ''}
+      </div>`;
+
+    card.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const action = btn.dataset.action;
+        if (action === 'download') {
+          triggerDownload(entry.video_id);
+        } else if (action === 'view-original') {
+          window.open(entry.input_url, '_blank');
+        } else if (action === 'delete') {
+          deleteHistoryEntry(entry.video_id, card);
+        }
+      });
+    });
+
+    historyList.appendChild(card);
+  });
+}
+
+function triggerDownload(videoId) {
+  const a = document.createElement('a');
+  a.href = `/download/${videoId}`;
+  a.download = 'watermark_removed.mp4';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function deleteHistoryEntry(videoId, cardElement) {
+  fetch(`/history/${videoId}`, { method: 'DELETE' })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        cardElement.remove();
+        if (historyList.children.length === 0) {
+          panelHistory.classList.add('hidden');
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+refreshHistoryBtn.addEventListener('click', loadHistory);
+
+clearHistoryBtn.addEventListener('click', () => {
+  if (!confirm('Delete all history entries?')) return;
+  const ids = [...historyList.querySelectorAll('.history-card')]
+    .map(el => el.dataset.videoId)
+    .filter(Boolean);
+  Promise.all(ids.map(id =>
+    fetch(`/history/${id}`, { method: 'DELETE' }).then(r => r.json())
+  )).then(() => loadHistory()).catch(() => {});
+});
+
+loadHistory();
